@@ -1,10 +1,8 @@
 # dev: CI updates image.repository / image.tag here on every push to main.
 replicaCount: 1
-
 image:
-  repository: demo-api
-  tag: "0.1.0"
-
+  repository: ghcr.io/sammyh3ndrix/demo-api
+  tag: "sha-2f2a984"
 env:
-  APP_VERSION: "0.1.0"
+  APP_VERSION: "sha-2f2a984"
   ERROR_RATE: "0.02" # a little noise so the dashboards aren't flat
