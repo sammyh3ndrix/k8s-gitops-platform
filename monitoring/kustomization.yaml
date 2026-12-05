@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+
+resources:
+  - prometheus-rules.yaml
+
+# Each dashboard JSON becomes a ConfigMap that Grafana's sidecar auto-loads.
+configMapGenerator:
+  - name: dashboard-demo-api
+    files:
+      - dashboards/demo-api.json
+    options:
+      disableNameSuffixHash: true
+      labels:
+        grafana_dashboard: "1"

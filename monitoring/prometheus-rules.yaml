@@ -1,0 +1,51 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: demo-api
+spec:
+  groups:
+    - name: demo-api.recording
+      interval: 30s
+      rules:
+        - record: demo_api:requests:rate5m
+          expr: sum by (namespace) (rate(http_requests_total{job="demo-api"}[5m]))
+
+        - record: demo_api:errors:ratio_rate5m
+          expr: |
+            sum by (namespace) (rate(http_requests_total{job="demo-api", status=~"5.."}[5m]))
+            /
+            sum by (namespace) (rate(http_requests_total{job="demo-api"}[5m]))
+
+        - record: demo_api:latency:p95_5m
+          expr: |
+            histogram_quantile(0.95,
+              sum by (namespace, le) (rate(http_request_duration_seconds_bucket{job="demo-api"}[5m])))
+
+    - name: demo-api.alerts
+      rules:
+        - alert: DemoApiDown
+          expr: absent(up{job="demo-api"} == 1)
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: demo-api has no healthy scrape targets
+            description: Prometheus hasn't scraped a healthy demo-api pod for 2 minutes.
+
+        - alert: DemoApiHighErrorRate
+          expr: demo_api:errors:ratio_rate5m > 0.05
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "demo-api error rate above 5% in {{ $labels.namespace }}"
+            description: "Error ratio is {{ $value | humanizePercentage }} over the last 5 minutes."
+
+        - alert: DemoApiHighLatency
+          expr: demo_api:latency:p95_5m > 0.5
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "demo-api p95 latency above 500ms in {{ $labels.namespace }}"
+            description: "p95 latency is {{ $value | humanizeDuration }}."

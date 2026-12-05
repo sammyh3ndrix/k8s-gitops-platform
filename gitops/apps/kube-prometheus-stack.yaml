@@ -1,0 +1,54 @@
+# Prometheus Operator + Prometheus + Alertmanager + Grafana
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kube-prometheus-stack
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: kube-prometheus-stack
+    targetRevision: 66.2.1 # bump to latest: https://artifacthub.io/packages/helm/prometheus-community/kube-prometheus-stack
+    helm:
+      releaseName: kube-prometheus-stack
+      valuesObject:
+        grafana:
+          adminPassword: admin # local lab only; use a Secret / External Secrets for anything real
+          sidecar:
+            dashboards:
+              enabled: true
+              label: grafana_dashboard
+              labelValue: "1"
+              searchNamespace: ALL
+        prometheus:
+          prometheusSpec:
+            # Pick up ServiceMonitors / PrometheusRules from every namespace,
+            # not just ones labelled with this Helm release.
+            serviceMonitorSelectorNilUsesHelmValues: false
+            podMonitorSelectorNilUsesHelmValues: false
+            ruleSelectorNilUsesHelmValues: false
+            retention: 2d
+        # These control-plane components aren't reachable on kind; disabling avoids false alerts.
+        kubeEtcd:
+          enabled: false
+        kubeControllerManager:
+          enabled: false
+        kubeScheduler:
+          enabled: false
+        kubeProxy:
+          enabled: false
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true # the operator CRDs are too large for client-side apply

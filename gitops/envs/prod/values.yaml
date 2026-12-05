@@ -1,0 +1,14 @@
+# prod: promoted by hand (copy the tested tag from dev and open a PR).
+image:
+  repository: demo-api
+  tag: "0.1.0"
+
+env:
+  APP_VERSION: "0.1.0"
+  ERROR_RATE: "0"
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 60

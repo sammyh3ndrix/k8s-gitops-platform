@@ -1,0 +1,13 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+terraform.tfvars
+# kubeconfig file written by the kind provider
+infra/*-config
+
+# Python
+__pycache__/
+*.pyc
+.venv/
