@@ -39,10 +39,11 @@ jobs:
           for env in gitops/envs/*/; do
             helm template demo-api charts/demo-api -f "${env}values.yaml" > "/tmp/rendered/$(basename "$env").yaml"
           done
-          docker run --rm -v /tmp/rendered:/rendered -v "$PWD/gitops/apps:/apps" ghcr.io/yannh/kubeconform:v0.6.7 \
+          helm template web charts/web --set image.repository=example/web,host=web.localhost > /tmp/rendered/web.yaml
+          docker run --rm -v /tmp/rendered:/rendered -v "$PWD/gitops:/gitops" ghcr.io/yannh/kubeconform:v0.6.7 \
             -strict -summary -schema-location default \
             -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
-            /rendered /apps
+            /rendered /gitops/apps /gitops/lab
 
       - name: Shell scripts
         run: shellcheck infra/lab/*.sh
@@ -100,6 +101,7 @@ jobs:
       - name: Helm lint (every environment)
         run: |
           for env in gitops/envs/*/; do helm lint charts/demo-api -f "${env}values.yaml"; done
+          helm lint charts/web --set image.repository=example/web,host=web.localhost
 
       - name: Render monitoring kustomization
         run: kubectl kustomize monitoring > /dev/null
@@ -107,11 +109,12 @@ jobs:
       - uses: hashicorp/setup-terraform@v3
 
       - name: Terraform fmt + validate
-        working-directory: infra
         run: |
-          terraform fmt -check -recursive
-          terraform init -backend=false
-          terraform validate
+          terraform fmt -check -recursive infra
+          for dir in infra infra/lab; do
+            terraform -chdir="$dir" init -backend=false
+            terraform -chdir="$dir" validate
+          done
 
   build-and-deploy-dev:
     # Only on main, and only when the app itself changed

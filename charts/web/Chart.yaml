@@ -1,0 +1,4 @@
+apiVersion: v2
+name: web
+description: One web container with an address. Shared by the Projects-folder apps in staging.
+version: 0.1.0

@@ -1,0 +1,48 @@
+# http://portfolio.localhost:8088
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: portfolio-staging
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/sammyh3ndrix/k8s-gitops-platform.git
+    targetRevision: main
+    path: charts/web
+    helm:
+      releaseName: portfolio
+      valuesObject:
+        image:
+          repository: ghcr.io/sammyh3ndrix/portfolio
+          tag: staging
+        host: portfolio.localhost
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: staging
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+---
+apiVersion: argocd-image-updater.argoproj.io/v1alpha1
+kind: ImageUpdater
+metadata:
+  name: portfolio-staging
+  namespace: argocd
+spec:
+  applicationRefs:
+    - namePattern: portfolio-staging
+      images:
+        - alias: app
+          imageName: ghcr.io/sammyh3ndrix/portfolio:staging
+          commonUpdateSettings:
+            updateStrategy: digest
+          manifestTargets:
+            helm:
+              name: image.repository
+              tag: image.tag
