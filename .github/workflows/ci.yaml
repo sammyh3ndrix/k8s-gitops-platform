@@ -5,7 +5,91 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r app/requirements.txt pytest
+      - run: python -m pytest -q
+        working-directory: app
+
+  platform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Alert rules are valid and fire when they should
+        run: |
+          yq '.spec' monitoring/prometheus-rules.yaml > monitoring/tests/rules.yaml
+          docker run --rm -v "$PWD/monitoring/tests:/t" -w /t --entrypoint promtool prom/prometheus:v3.1.0 \
+            check rules rules.yaml
+          docker run --rm -v "$PWD/monitoring/tests:/t" -w /t --entrypoint promtool prom/prometheus:v3.1.0 \
+            test rules alerts.test.yaml
+
+      - name: Kubernetes manifests match their schemas
+        run: |
+          mkdir -p /tmp/rendered
+          for env in gitops/envs/*/; do
+            helm template demo-api charts/demo-api -f "${env}values.yaml" > "/tmp/rendered/$(basename "$env").yaml"
+          done
+          docker run --rm -v /tmp/rendered:/rendered -v "$PWD/gitops/apps:/apps" ghcr.io/yannh/kubeconform:v0.6.7 \
+            -strict -summary -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+            /rendered /apps
+
+      - name: Shell scripts
+        run: shellcheck infra/lab/*.sh
+
+  # Runs the lab's real install script on a machine set up like the lab
+  # (Ubuntu, nginx on port 80, ufw denying by default), then deploys to it.
+  k3s:
+    runs-on: ubuntu-latest
+    needs: [app, platform, lint]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up nginx and the firewall like the lab
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq nginx ufw
+          sudo systemctl start nginx
+          sudo ufw default deny incoming
+          sudo ufw allow 22/tcp
+          sudo ufw allow 80/tcp
+          sudo ufw --force enable
+
+      - name: Install k3s
+        run: sudo bash infra/lab/install-k3s.sh
+
+      - name: Deploy demo-api
+        run: |
+          docker build -t demo-api:ci app
+          docker save demo-api:ci | sudo k3s ctr images import -
+          # ServiceMonitor needs the Prometheus operator, which is not installed here
+          helm install demo-api charts/demo-api -n demo-ci --create-namespace \
+            -f gitops/envs/dev/values.yaml \
+            --set image.repository=demo-api,image.tag=ci,serviceMonitor.enabled=false \
+            --wait --timeout 3m
+
+      - name: Another pod can reach it by name (checks DNS, networking and the firewall)
+        run: |
+          kubectl -n demo-ci run probe --rm -i --restart=Never --image=demo-api:ci --command -- \
+            python -c "import urllib.request as u; print(u.urlopen('http://demo-api/healthz', timeout=10).read())"
+
+      - name: Show cluster state on failure
+        if: failure()
+        run: |
+          kubectl get nodes,pods -A -o wide || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -30 || true
+          sudo journalctl -u k3s --no-pager | tail -50 || true
+
   lint:
     runs-on: ubuntu-latest
     steps:
@@ -13,10 +97,9 @@ jobs:
 
       - uses: azure/setup-helm@v4
 
-      - name: Helm lint (dev + prod values)
+      - name: Helm lint (every environment)
         run: |
-          helm lint charts/demo-api -f gitops/envs/dev/values.yaml
-          helm lint charts/demo-api -f gitops/envs/prod/values.yaml
+          for env in gitops/envs/*/; do helm lint charts/demo-api -f "${env}values.yaml"; done
 
       - name: Render monitoring kustomization
         run: kubectl kustomize monitoring > /dev/null
@@ -33,7 +116,7 @@ jobs:
   build-and-deploy-dev:
     # Only on main, and only when the app itself changed
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: lint
+    needs: [app, platform, lint, k3s]
     runs-on: ubuntu-latest
     permissions:
       contents: write   # push the values.yaml bump
