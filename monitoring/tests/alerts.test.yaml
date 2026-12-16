@@ -1,0 +1,47 @@
+# promtool unit tests. CI extracts .spec from prometheus-rules.yaml into rules.yaml first.
+rule_files:
+  - rules.yaml
+evaluation_interval: 30s
+tests:
+  - name: healthy app stays quiet
+    interval: 1m
+    input_series:
+      - series: up{job="demo-api"}
+        values: 1x20
+      - series: http_requests_total{job="demo-api", namespace="demo-dev", status="200"}
+        values: 0+100x20
+      - series: http_requests_total{job="demo-api", namespace="demo-dev", status="500"}
+        values: 0+1x20
+    alert_rule_test:
+      - { eval_time: 15m, alertname: DemoApiDown }
+      - { eval_time: 15m, alertname: DemoApiHighErrorRate }
+
+  - name: app down
+    interval: 1m
+    input_series:
+      - series: up{job="demo-api"}
+        values: 0x10
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: DemoApiDown
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: demo-api has no healthy scrape targets
+              description: Prometheus hasn't scraped a healthy demo-api pod for 2 minutes.
+
+  - name: one request in five fails
+    interval: 1m
+    input_series:
+      - series: http_requests_total{job="demo-api", namespace="demo-dev", status="200"}
+        values: 0+80x20
+      - series: http_requests_total{job="demo-api", namespace="demo-dev", status="500"}
+        values: 0+20x20
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: DemoApiHighErrorRate
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: demo-dev }
+            exp_annotations:
+              summary: demo-api error rate above 5% in demo-dev
+              description: Error ratio is 20% over the last 5 minutes.

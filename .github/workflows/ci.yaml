@@ -5,7 +5,47 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r app/requirements.txt pytest
+      - run: python -m pytest -q app
+
+  platform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Alert rules are valid and fire when they should
+        run: |
+          yq '.spec' monitoring/prometheus-rules.yaml > monitoring/tests/rules.yaml
+          docker run --rm -v "$PWD/monitoring/tests:/t" -w /t --entrypoint promtool prom/prometheus:v3.1.0 \
+            check rules rules.yaml
+          docker run --rm -v "$PWD/monitoring/tests:/t" -w /t --entrypoint promtool prom/prometheus:v3.1.0 \
+            test rules alerts.test.yaml
+
+      - name: Kubernetes manifests match their schemas
+        run: |
+          mkdir -p /tmp/rendered
+          for env in gitops/envs/*/; do
+            helm template demo-api charts/demo-api -f "${env}values.yaml" > "/tmp/rendered/$(basename "$env").yaml"
+          done
+          docker run --rm -v /tmp/rendered:/rendered -v "$PWD/gitops/apps:/apps" ghcr.io/yannh/kubeconform:v0.6.7 \
+            -strict -summary -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+            /rendered /apps
+
+      - name: Shell scripts
+        run: shellcheck infra/lab/*.sh
+
   lint:
     runs-on: ubuntu-latest
     steps:
@@ -13,10 +53,9 @@ jobs:
 
       - uses: azure/setup-helm@v4
 
-      - name: Helm lint (dev + prod values)
+      - name: Helm lint (every environment)
         run: |
-          helm lint charts/demo-api -f gitops/envs/dev/values.yaml
-          helm lint charts/demo-api -f gitops/envs/prod/values.yaml
+          for env in gitops/envs/*/; do helm lint charts/demo-api -f "${env}values.yaml"; done
 
       - name: Render monitoring kustomization
         run: kubectl kustomize monitoring > /dev/null
@@ -33,7 +72,7 @@ jobs:
   build-and-deploy-dev:
     # Only on main, and only when the app itself changed
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: lint
+    needs: [app, platform, lint]
     runs-on: ubuntu-latest
     permissions:
       contents: write   # push the values.yaml bump
