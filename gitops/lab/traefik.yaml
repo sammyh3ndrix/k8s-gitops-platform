@@ -1,0 +1,39 @@
+# Routes http://<name>.localhost:8088 on the PC to the right app.
+# VirtualBox forwards 127.0.0.1:8088 to node port 30080. nginx keeps port 80.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: traefik
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://traefik.github.io/charts
+    chart: traefik
+    targetRevision: 43.3.0
+    helm:
+      valuesObject:
+        ports:
+          web:
+            nodePort: 30080
+          websecure:
+            expose:
+              default: false
+        service:
+          spec:
+            type: NodePort
+        global:
+          checkNewVersion: false
+          sendAnonymousUsage: false
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: traefik
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

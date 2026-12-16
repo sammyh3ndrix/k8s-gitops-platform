@@ -1,0 +1,17 @@
+# Required: image.repository and host. See gitops/lab/portfolio-staging.yaml.
+image:
+  repository: ""
+  tag: staging
+host: ""
+
+port: 8080
+healthPath: /
+replicas: 1
+env: {}
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 32Mi
+  limits:
+    memory: 256Mi
