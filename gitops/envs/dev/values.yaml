@@ -2,7 +2,7 @@
 replicaCount: 1
 image:
   repository: ghcr.io/sammyh3ndrix/demo-api
-  tag: "sha-2f2a984"
+  tag: "sha-d75f3d7"
 env:
-  APP_VERSION: "sha-2f2a984"
+  APP_VERSION: "sha-d75f3d7"
   ERROR_RATE: "0.02" # a little noise so the dashboards aren't flat
