@@ -14,7 +14,7 @@ resource "helm_release" "argocd" {
   values = [yamlencode({
     configs = {
       params = {
-        # Plain HTTP: only reachable from this PC, through VirtualBox's port forward.
+        # Plain HTTP: only reachable from this PC, through its port forward.
         "server.insecure" = true
       }
     }

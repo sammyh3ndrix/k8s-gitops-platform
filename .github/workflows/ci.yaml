@@ -46,7 +46,7 @@ jobs:
             /rendered /gitops/apps /gitops/lab
 
       - name: Shell scripts
-        run: shellcheck infra/lab/*.sh
+        run: shellcheck infra/lab/*.sh infra/lab/hyperv/*.sh
 
   # Runs the lab's real install script on a machine set up like the lab
   # (Ubuntu, nginx on port 80, ufw denying by default), then deploys to it.

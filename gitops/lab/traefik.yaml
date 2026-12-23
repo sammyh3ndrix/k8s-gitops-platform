@@ -1,5 +1,5 @@
 # Routes http://<name>.localhost:8088 on the PC to the right app.
-# VirtualBox forwards 127.0.0.1:8088 to node port 30080. nginx keeps port 80.
+# The PC forwards 127.0.0.1:8088 to node port 30080. nginx keeps port 80.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -24,6 +24,14 @@ spec:
         service:
           spec:
             type: NodePort
+        # A NodePort service never gets an address, so Traefik has none to report
+        # and Argo CD shows every app as "Progressing". Report this one instead.
+        providers:
+          kubernetesIngress:
+            publishedService:
+              enabled: false
+        additionalArguments:
+          - --providers.kubernetesingress.ingressendpoint.hostname=localhost
         global:
           checkNewVersion: false
           sendAnonymousUsage: false
